@@ -58,6 +58,7 @@ jq '{status, conversation_id, num_turns, usage, error}' out.json; jq -r .respons
 
 - **Only `"status": "SUCCESS"` is done.** `WAITING`, `INTERRUPTED`, `CANCELED`, `ERROR`, `INVALID` and `RUNNING` are not.
 - **A denied tool action still exits 0.** The denial only shows in `err.log`. Read it every time, or the run will look finished when it wasn't.
+- **An empty `response` with `SUCCESS`** means a denied action stopped the turn (seen with `--mode plan`, where even a read-only shell command is denied). Resume and tell it: no shell commands, read files with its file tools. Files outside the worktree need `--add-dir <path>`.
 - **Its report is a claim, not proof.** Read the diff in the worktree yourself and review it like any other contributor's work. If a separate reviewer looks at it, give them the code, not Gemini's report.
 
 ## 5. Resume
