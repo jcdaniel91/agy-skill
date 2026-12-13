@@ -1,21 +1,32 @@
 ---
 name: agy
-description: Farm a task out to a Gemini agent through the Antigravity CLI (`agy -p`, headless), and resume that conversation later by ID. Use when the user asks to hand work to Gemini, Antigravity or agy, or to have a Gemini agent build, research or review something. Gemini runs in its own worktree and starts with the same CLAUDE.md instructions and memory a Claude agent would; Claude reviews what it produces.
+description: Farm a task out to a Gemini agent through the Antigravity CLI (`agy -p`, headless), and resume that conversation later by ID. Use when the user asks to hand work to Gemini, Antigravity or agy, or to have a Gemini agent build, research or review something. Gemini runs in its own worktree and starts with the same CLAUDE.md instructions and memory a Claude agent would; scripts fire the run, hand a failing gate back to it and stage a stack for review; Claude reviews what it produces.
 ---
 
 # agy: Gemini agents from Claude Code
 
-Flags checked against `agy --help` on 1.5.30 (2026-12-12). Docs: https://antigravity.google/docs/cli/headless.
+Flags and behavior checked on agy 1.5.30 (2026-12-13). Docs: https://antigravity.google/docs/cli/headless.
 Install: `curl -fsSL https://antigravity.google/cli/install.sh | bash` (installs to `~/.local/bin/agy`; it self-updates afterwards).
+
+The scripts are in `~/.claude/skills/agy/scripts` (`$S` below). Each one's usage is the comment at its top.
+
+| Script | What it does |
+|---|---|
+| `build-prompt.sh` | Brief + your session's context + the standing lines of a headless run → `prompt.md` |
+| `fire.sh` | One headless turn, first or resumed, and a plain verdict: `OK`, `EMPTY` or `ERROR` |
+| `gate-loop.sh` | Runs the repo's gate on your side and hands each failure back, until it is green |
+| `stage-review.sh` | Cuts a stack of branches into one diff file per slice |
+| `quota.sh` | What is left of each quota window; can wait for the five-hour one |
 
 ## 0. Preflight
 
 ```bash
-command -v agy && agy models
+command -v agy && agy models && $S/quota.sh
 ```
 
-- **Not installed, or not signed in:** stop. Have the user run `agy login` in a real terminal (browser OAuth, then paste the code back). A code only works in the process that printed it. A headless run that isn't signed in prints a login URL and waits until `--print-timeout`, then fails with `status: ERROR`. Never sign in on the user's behalf.
-- **Never hardcode a model.** Pick a slug from `agy models`. Check the quota with `agy usage` before a big run (Gemini has a weekly and a five-hour limit).
+- **Not installed, or not signed in:** stop. Have the user run `agy login` in a real terminal (browser OAuth, then paste the code back). A code only works in the process that printed it. A headless run that isn't signed in prints a login URL and waits until the timeout, then fails with `status: ERROR`. Never sign in on the user's behalf.
+- **Never hardcode a model.** Pick a slug from `agy models`.
+- **Quota is per group, not per model:** the Gemini models share one weekly and one five-hour window, the Claude and GPT models another pair. A small turn costs about 1% of a week. `fire.sh` prints the group's windows before a first turn; `quota.sh --wait <slug>` returns at once when the five-hour window holds 50% or more, and otherwise sleeps until it resets.
 - **On macOS, keep the machine awake** for long runs: start a capped `caffeinate -i -t <seconds>` first, or idle sleep can stall the run.
 
 ## 1. Worktree: always its own
@@ -26,28 +37,26 @@ agy edits files by itself. Give every run its own git worktree next to the repo,
 git -C <repo> worktree add ../<repo-name>-agy-<slug> -b agy/<slug> <base>
 ```
 
-The working directory is the workspace (verified), so `cd` into the worktree; `--add-dir <path>` adds more.
+A review run changes nothing, but it still gets a worktree, checked out at the tip it reviews: the working directory is the workspace.
 
 ## 2. Brief
 
-Write it as a self-contained task: goal, files, scope, what is out of scope or already ruled out. Gemini knows nothing about this conversation. Put it in a file in a per-run temp folder (the session scratchpad if there is one), `<tmp>/agy-<slug>/brief.md`. Keep that folder until the conversation is finished. Always include these lines:
+Write it as a self-contained task: goal, files, scope, what is out of scope or already ruled out. Gemini knows nothing about this conversation. Put it in a per-run folder (the session scratchpad if there is one), `<tmp>/agy-<slug>/brief.md`, and keep that folder until the conversation is finished: every script reads and writes there.
 
-- Commit on the current branch only. Never push, never switch branches, never touch other worktrees.
-- Stop processes by PID, never with `pkill`.
-- End with a short report: what changed, what was skipped, what is unsure.
+- **Name only paths the run can read:** its worktree, the run folder, and folders you pass with `--add-dir`. Copy anything else into the run folder first. Put a path in backticks when it holds a space.
+- **Say what the report must hold.** For a build: what changed, what was skipped, what is unsure. For a review: see section 6.
 
-## 3. Context: what a Claude agent would start with
-
-A Claude agent you spawn starts with your session's `CLAUDE.md` instructions and your memory index. Gemini starts with neither, so hand both over. That way the same brief works for either kind of agent:
+## 3. Prompt: the brief, plus what a Claude agent would start with
 
 ```bash
-~/.claude/skills/agy/scripts/build-prompt.sh <tmp>/agy-<slug> \
+$S/build-prompt.sh <tmp>/agy-<slug> --headless build \
   --memory <your memory folder> \
   --instructions ~/.claude/CLAUDE.md --instructions <project>/CLAUDE.md
 ```
 
-- **Use your own session's context, whatever repo Gemini will work in.** Pass your memory folder (your system prompt names it) and each `CLAUDE.md` that was loaded into your context (their paths are shown with their contents). Memory follows the session that spawns the agent, not the folder the agent works in. Leave out `--memory` when this session has no memory, and any `CLAUDE.md` that does not exist.
-- **It writes `prompt.md`** (the context, then the brief) **and copies the memory folder to `memory/`**, both in the run folder. Gemini reads the copy, so nothing it writes can reach the real memory.
+- **`--headless build` or `--headless review`** ends the task with the standing lines of a headless run: do the whole task in one turn, commit on the current branch only, the shell is sandboxed, the gate is run for you, stop processes by PID (build); or change nothing, read only the named folders, run only the listed commands (review). Don't repeat them in the brief.
+- **Use your own session's context, whatever repo Gemini will work in.** A Claude agent you spawn starts with your session's `CLAUDE.md` instructions and your memory index; Gemini starts with neither. Pass your memory folder (your system prompt names it) and each `CLAUDE.md` that was loaded into your context. Leave out `--memory` when this session has no memory, and any `CLAUDE.md` that does not exist.
+- **It writes `prompt.md` and copies the memory folder to `memory/`**, both in the run folder. Gemini reads the copy, so nothing it writes can reach the real memory.
 - **Leave out what Gemini already gets.** If the user's agy setup loads one of these by itself (a rules file that mirrors `CLAUDE.md`, a session hook that loads memory), drop that option, or it arrives twice.
 
 ## 4. Fire
@@ -55,41 +64,71 @@ A Claude agent you spawn starts with your session's `CLAUDE.md` instructions and
 Run it in the background (Bash `run_in_background: true`):
 
 ```bash
-cd <worktree> && agy -p "$(cat <tmp>/agy-<slug>/prompt.md)" \
-  --add-dir <tmp>/agy-<slug>/memory \
-  --output-format json --model <slug> --print-timeout 20m \
-  > <tmp>/agy-<slug>/out.json 2> <tmp>/agy-<slug>/err.log
+$S/fire.sh <tmp>/agy-<slug> <worktree> --model <slug>             # a build
+$S/fire.sh <tmp>/agy-<slug> <worktree> --model <slug> --review    # a read-only run
 ```
 
-- **`--add-dir <tmp>/agy-<slug>/memory`** lets it open the memory notes; without it a headless read outside the worktree is denied. Leave it out when you built the prompt without `--memory`.
-- **Permission mode:** leave the default (`auto` since v1.5.7: edits inside the workspace and safe commands run, risky ones are denied). `--mode` takes `accept-edits`, `auto` or `plan`; use `plan` for a read-only research run. **Never pass `--dangerously-skip-permissions`** unless the user says so for that run.
-- **Allow-lists** live in `~/.gemini/antigravity-cli/settings.json` → `permissions.allow` (e.g. `"command(regex:npm run (build|lint|test))"`). Change them only on the user's word.
-- **Timeout:** `--print-timeout` defaults to no limit. Always set one; heavy models can take minutes per turn.
+It sends `prompt.md`, writes `out.json`, `err.log` and `conversation_id` into the run folder, and ends with one line:
 
-## 5. Read the result
+```
+fire: OK  file=out.json  conversation=<id>  tokens=<n>
+```
+
+- **`OK` (exit 0):** `status` is `SUCCESS` and there is an answer. Read it: `jq -r .response out.json`.
+- **`EMPTY` (exit 10):** `SUCCESS` with nothing in it. A denied action ended the turn; the denial is in `err.log`. `fire.sh` has already resumed once with a message that says what the run may read and run (`--no-retry` turns that off), so a second empty answer needs you: read `err.log`, then resume with `--allow '<rule>'` for what it names (section 7).
+- **`ERROR` (exit 11):** any other status (`WAITING`, `INTERRUPTED`, `CANCELED`, `ERROR`, `INVALID`, `RUNNING`), or no output. Not retried. Exit 1 means it never fired (no prompt, no conversation, `agy` missing), exit 2 a usage error.
+- **A build** runs in the default mode (`auto`): edits and commits inside the worktree work, and reads outside it were allowed when measured. Its shell is sandboxed: no network, and `docker` fails. So never ask it to run a gate that needs either; run the gate yourself (section 5).
+- **`--review`** runs in `--mode plan`, where every read outside the workspace and every shell command is denied unless a rule allows it. `fire.sh` writes those rules for this run only: its file tools may read the worktree, the run folder and each `--add-dir`, and its shell may run the commands listed in `scripts/lib.sh` (`git log`, `git diff`, `git show`, `cat`, `grep`, …). It refuses to fire (exit 3) when the brief names a path on disk outside those folders (system folders such as `/usr` and `/etc` aside), since that read would end the turn.
+- **A review run is guarded, not confined.** The command rules match by prefix: they stop a reviewer from running a build or a test by accident, but `cat` takes any path and `git diff --output=<file>` writes one. Don't treat `--review` as a sandbox for work you don't trust.
+- **`--allow '<rule>'`** adds a rule to this run: `read_file(/abs/dir)`, `write_file(/abs/dir)`, `command(<prefix>)`, `command(regex:<pattern>)`. The rules go to the CLI as `--settings <run folder>/settings.json`; the user's own `~/.gemini/antigravity-cli/settings.json` is never touched. Whether the two merge or the run's file replaces the saved one is not measured: if the user keeps rules there, check before relying on them.
+- **`--schema <file>`** asks for an answer in that JSON shape; it arrives parsed in `out.json` under `structured_output`. An answer without it counts as `EMPTY`.
+- **`--timeout`** defaults to `20m` (the CLI's own default is no limit). Heavy models can take minutes per turn.
+- **Never pass `--dangerously-skip-permissions`** unless the user says so for that run.
+
+## 5. A build: run the gate yourself, in a loop
 
 ```bash
-jq '{status, conversation_id, num_turns, usage, error}' out.json; jq -r .response out.json; cat err.log
+$S/fire.sh <run> <worktree> --model <slug> && \
+$S/gate-loop.sh <run> <worktree> --rounds 3 -- <the repo's gate command>
 ```
 
-- **Only `"status": "SUCCESS"` is done.** `WAITING`, `INTERRUPTED`, `CANCELED`, `ERROR`, `INVALID` and `RUNNING` are not.
-- **A denied tool action still exits 0.** The denial only shows in `err.log`. Read it every time, or the run will look finished when it wasn't.
-- **An empty `response` with `SUCCESS`** means a denied action stopped the turn (seen with `--mode plan`, where even a read-only shell command is denied). Resume and tell it: no shell commands, read files with its file tools. Files outside the worktree need `--add-dir <path>`.
-- **Its report is a claim, not proof.** Read the diff in the worktree yourself and review it like any other contributor's work. If a separate reviewer looks at it, give them the code, not Gemini's report.
+`gate-loop.sh` runs the gate in the worktree with your tools (docker, network, caches). A red gate goes back to the same conversation with the end of its output; so does work left uncommitted. It stops at `gate: GREEN in round N` (exit 0), at `gate: RED after N rounds` (exit 20), at `gate: PASSES, but work is still uncommitted` (exit 21: often a file the gate itself writes and the repo does not ignore), or with `fire.sh`'s exit code when a turn fails. Logs are `gate-N.log`, the messages it sent `gate-N-message.md`.
 
-## 6. Resume
+- **Green is the gate's word, not a review.** Read the diff in the worktree yourself and review it like any other contributor's work. Gemini's report is a claim, not proof. If a separate reviewer looks at it, give them the code, not the report.
+- **Red after the rounds:** stop handing it back. Read `gate-N.log` and decide: a sharper message by hand (section 7), or take the slice over.
+
+## 6. A review: staged diffs, a read-only run, findings in a fixed shape
 
 ```bash
-agy -p "<follow-up>" --conversation <conversation_id> --output-format json --print-timeout 20m
+$S/stage-review.sh <run> <repo> <base> <branch>...   # prints a DIFFS block: paste it into the brief
+$S/build-prompt.sh <run> --headless review [--memory ...] [--instructions ...]
+$S/fire.sh <run> <worktree> --model <slug> --review --schema ~/.claude/skills/agy/schemas/review.json
+jq .structured_output <run>/out.json
 ```
 
-- **Always resume by ID** (`--conversation`, alias `-r` / `--resume`). `agy conversations list` shows saved ones. Never use `--continue` or `-c`: it picks the most recent conversation, which may belong to a different run.
-- **Write the ID down** in `<tmp>/agy-<slug>/conversation_id`. If the work outlives this session, record it somewhere durable (a note, the PR, memory). A lost ID is a lost conversation.
-- **Resumed, not running:** each call is a fresh process that loads the conversation, does one turn and exits. Nothing happens between calls.
-- **Send only the follow-up.** The conversation keeps the first turn's context and its added folders (verified), so a resume needs neither `prompt.md` nor `--add-dir` again. The memory copy must still be on disk.
-- **One machine only.** Conversations are saved locally in `~/.gemini/antigravity-cli/conversations/` (verified), so a conversation started on one machine can't be resumed on another. `num_turns` and `usage` add up across resumes. `agy conversations clean` deletes old ones.
-- **Live back-and-forth** in one process uses `--input-format stream-json --output-format stream-json` (no `-p`). Use it only when per-call resume is too slow.
+- **One diff per slice,** each branch against the one before it, tip to tip, in `<run>/diffs/`. Name `origin/<branch>` to review what is pushed. A branch that does not contain the one before it is refused: merge the fix up the stack first.
+- **`schemas/review.json`** is a list of findings (`grade`: MUST, SHOULD, NIT or QUESTION; `slice`, `file`, `line`, `problem`, `case`), plus `clean_slices` and `not_checked`. Say in the brief what each grade means for this review.
+- **It cannot run code.** A reviewer that needs to run a test gets the exact command through `--allow 'command(<prefix>)'`, and only on the user's word.
+- **Keep the reviewer blind:** the brief holds the diffs and the standards, not who built the work or what you think of it.
+- **Check a finding before you act on it.** A review is a claim too.
 
-## 7. Clean up
+## 7. Resume
+
+```bash
+$S/fire.sh <run> <worktree> --resume <message file> [--allow '<rule>']...
+```
+
+- **Always by ID.** `fire.sh` reads it from `<run>/conversation_id` and passes the first turn's mode, schema and permission rules again: a resume is a new process, and without them a review run loses its allow rules. It writes `out-r1.json`, `out-r2.json`, … `--allow` on a resume widens the run from then on; the model, the mode and the schema are fixed by the first turn. By hand it is `agy -p "<follow-up>" --conversation <id>`. Never use `--continue` or `-c`: it picks the most recent conversation, which may belong to a different run.
+- **Keep the ID.** If the work outlives this session, record it somewhere durable (a note, the PR, memory). A lost ID is a lost conversation.
+- **Resumed, not running:** each call loads the conversation, does one turn and exits. Nothing happens between calls.
+- **Send only the follow-up.** The conversation keeps the first turn's context and its added folders. The run folder must still be on disk.
+- **Live back-and-forth** in one process uses `--input-format stream-json --output-format stream-json` (no `-p`). The scripts don't cover it; use it only when per-call resume is too slow.
+- **One machine only.** Conversations are saved locally in `~/.gemini/antigravity-cli/conversations/`, so one started on one machine can't be resumed on another. `num_turns` and `usage` add up across resumes. `agy conversations clean` deletes old ones.
+
+## 8. Clean up
 
 Never let agy push its branch. Once you've reviewed the work, push it and open the PR yourself (or hand it on). Remove a worktree only on the user's word: another session may still be using it.
+
+## Changing this skill
+
+`tests/selftest.sh` runs every script against a stand-in `agy` (no sign-in, no quota). Run it after any change to `scripts/`.
