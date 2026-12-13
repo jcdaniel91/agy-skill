@@ -110,7 +110,7 @@ fi
 jq -n --argjson review "$review" --arg schema "$schema" \
   --args '{review: $review, schema: $schema, roots: ($ARGS.positional | unique)}' "${roots[@]}" > "$state"
 printf '%s\n' ${rules[@]+"${rules[@]}"} | jq -Rn '{permissions: {allow: ([inputs | select(. != "")] | unique)}}' > "$settings"
-[ -n "$resume" ] || "$here/quota.sh" --for "$model" 2>/dev/null || true
+[ -n "$resume" ] || "$here/quota.sh" 2>/dev/null | sed 's/^/quota: /'
 
 common=(--output-format json --print-timeout "$timeout")
 [ "$review" != true ] || common+=(--mode plan)

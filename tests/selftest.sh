@@ -31,7 +31,7 @@ fresh first ok
 check "a first turn answers" '[ $rc = 0 ] && grep -q "fire: OK" "$T/log" && [ "$(cat "$R/conversation_id")" = conv-1 ]'
 check "a first turn names the model, the timeout and no settings" \
   'grep -qx -- --model "$AGY_STUB/calls/0" && grep -qx -- 7m "$AGY_STUB/calls/0" && ! grep -qx -- --settings "$AGY_STUB/calls/0"'
-check "the quota of the model's group is shown first" 'grep -q "quota: Gemini Models.*weekly.*42%" "$T/log"'
+check "what is left of each quota window is shown first" '[ "$(grep -c "^quota: " "$T/log")" = 4 ] && grep -q "quota: Models A.*weekly.*42%" "$T/log"'
 "$fire" "$R" "$W" --model gemini-x > "$T/log" 2>&1; rc=$?
 check "a second first turn in one run folder is refused" '[ $rc = 1 ] && [ "$(calls)" = 1 ]'
 
@@ -204,9 +204,9 @@ check "a review prompt ends with the read-only lines and the commands" 'grep -q 
 check "a build prompt ends with the build lines" 'grep -q "Commit your work on the current branch" "$R/prompt.md" && ! grep -q "read-only" "$R/prompt.md"'
 
 # --- quota.sh
-"$root/scripts/quota.sh" --for claude-x > "$T/log" 2>&1
-check "only the buckets of a model's group are read" '[ "$(grep -c "Claude and GPT" "$T/log")" = 2 ] && ! grep -q Gemini "$T/log"'
-check "a five-hour window above the mark does not wait" '"$root/scripts/quota.sh" --wait gemini-x 50 | grep -q "at 90%"'
+"$root/scripts/quota.sh" > "$T/log" 2>&1; rc=$?
+check "every window the account reports is listed, with a missing reset time as a dash" \
+  '[ $rc = 0 ] && [ "$(wc -l < "$T/log" | tr -d " ")" = 4 ] && grep -q "^Models B	5h	100%	-\$" "$T/log"'
 AGY_STUB_USAGE_FAILS=1 "$root/scripts/quota.sh" > "$T/log" 2>&1; rc=$?
 check "a usage call that fails is an error, not an empty answer" '[ $rc = 1 ] && grep -q "agy usage failed" "$T/log"'
 

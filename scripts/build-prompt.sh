@@ -46,9 +46,10 @@ headless_lines() {
   reading or planning has done nothing.
 - Commit your work on the current branch. Never push, never switch branches, never touch
   another worktree.
-- Your shell is sandboxed: no network and no docker. Never retry a command that is refused: a
-  denied action can end your turn with nothing. Run the tests you can run. The repo's full gate
-  is run for you after your turn, and a failure comes back to you with its output.
+- Your shell may be sandboxed, with no network and no docker. Never retry a command that is
+  refused: a denied action can end your turn with nothing. Run the tests you can run. The
+  repo's full gate is run for you after your turn, and a failure comes back to you with its
+  output.
 - Stop a process you started by its PID, never with `pkill`.
 - End with a short report: what changed, what was skipped, what you are unsure of.
 LINES

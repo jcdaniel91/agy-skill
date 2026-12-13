@@ -2,7 +2,7 @@
 # agy skill: run the repo's gate after a build turn and hand each failure back, until it is green.
 # Usage: gate-loop.sh RUN_DIR WORKTREE [--rounds 3] [--tail 150] [--timeout 20m] -- GATE COMMAND...
 #   The gate runs here, in WORKTREE, with your tools (docker, network, caches): the agent's own
-#   shell is sandboxed and often cannot run it. A red gate, or work left uncommitted, is sent to
+#   shell may be sandboxed and unable to run it. A red gate, or work left uncommitted, is sent to
 #   the run's conversation (fire.sh --resume) with the end of the gate's output. Logs: gate-N.log,
 #   numbered on from any earlier loop in the same run folder.
 # Exit: 0 green and committed; 20 still red after the rounds; 21 the gate passes but work is

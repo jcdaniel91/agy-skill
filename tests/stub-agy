@@ -8,12 +8,12 @@ if [ "${1:-}" = usage ]; then
   [ -z "${AGY_STUB_USAGE_FAILS:-}" ] || exit 1
   cat <<'JSON'
 {"status":"SUCCESS","command":{"data":{"groups":[
- {"name":"Gemini Models","buckets":[
-  {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.412,"reset_time":"2030-01-01T00:00:00Z"},
-  {"id":"gemini-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2030-01-01T00:00:00Z"}]},
- {"name":"Claude and GPT models","buckets":[
-  {"id":"3p-weekly","window":"weekly","remaining_fraction":0.5,"reset_time":"2030-01-01T00:00:00Z"},
-  {"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}
+ {"name":"Models A","buckets":[
+  {"id":"a-weekly","window":"weekly","remaining_fraction":0.412,"reset_time":"2030-01-01T00:00:00Z"},
+  {"id":"a-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2030-01-01T00:00:00Z"}]},
+ {"name":"Models B","buckets":[
+  {"id":"b-weekly","window":"weekly","remaining_fraction":0.5,"reset_time":"2030-01-01T00:00:00Z"},
+  {"id":"b-5h","window":"5h","remaining_fraction":1}]}]}}}
 JSON
   exit 0
 fi
