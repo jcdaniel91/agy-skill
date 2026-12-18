@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# A stand-in for `agy` in the self-test. Each run pops one line from $AGY_STUB/plan:
+#   ok | empty | error | silent | nostruct | structonly | run:<shell>
+# (run: executes <shell> in the cwd, then answers; AGY_STUB_USAGE_FAILS makes `agy usage` fail)
+# and records its arguments, one per line, in $AGY_STUB/calls/N.
+set -u
+if [ "${1:-}" = usage ]; then
+  [ -z "${AGY_STUB_USAGE_FAILS:-}" ] || exit 1
+  cat <<'JSON'
+{"status":"SUCCESS","command":{"data":{"groups":[
+ {"name":"Models A","buckets":[
+  {"id":"a-weekly","window":"weekly","remaining_fraction":0.412,"reset_time":"2030-01-01T00:00:00Z"},
+  {"id":"a-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2030-01-01T00:00:00Z"}]},
+ {"name":"Models B","buckets":[
+  {"id":"b-weekly","window":"weekly","remaining_fraction":0.5,"reset_time":"2030-01-01T00:00:00Z"},
+  {"id":"b-5h","window":"5h","remaining_fraction":1}]}]}}}
+JSON
+  exit 0
+fi
+mkdir -p "$AGY_STUB/calls"
+n=$(find "$AGY_STUB/calls" -type f | wc -l | tr -d ' ')
+printf '%s\n' "$@" > "$AGY_STUB/calls/$n"
+step=$(head -n 1 "$AGY_STUB/plan" 2>/dev/null); step=${step:-ok}
+tail -n +2 "$AGY_STUB/plan" > "$AGY_STUB/plan.next" 2>/dev/null; mv "$AGY_STUB/plan.next" "$AGY_STUB/plan"
+answer() {  # answer STATUS RESPONSE_JSON [extra fields]
+  printf '{"status":"%s","conversation_id":"conv-1","response":%s,"usage":{"total_tokens":42}%s}\n' "$1" "$2" "${3:-}"
+}
+case "$step" in
+  ok) answer SUCCESS '"done\n"' ',"structured_output":{"findings":[],"not_checked":[]}' ;;
+  nostruct) answer SUCCESS '"prose only\n"' ;;
+  structonly) answer SUCCESS '""' ',"structured_output":{"findings":[],"not_checked":[]}' ;;
+  empty) echo 'jetski: no output produced — a tool required the "read_file" permission' >&2; answer SUCCESS '""' ;;
+  error) answer ERROR '""' ;;
+  silent) ;;
+  run:*) eval "${step#run:}" >/dev/null 2>&1; answer SUCCESS '"fixed\n"' ;;
+esac

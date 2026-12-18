@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "grade": {"type": "string", "enum": ["MUST", "SHOULD", "NIT", "QUESTION"]},
+          "slice": {"type": "string"},
+          "file": {"type": "string"},
+          "line": {"type": "integer"},
+          "problem": {"type": "string"},
+          "case": {"type": "string"}
+        },
+        "required": ["grade", "file", "problem"]
+      }
+    },
+    "clean_slices": {"type": "array", "items": {"type": "string"}},
+    "not_checked": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["findings", "not_checked"]
+}
